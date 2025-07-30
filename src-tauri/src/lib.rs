@@ -1,5 +1,4 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{State, Manager};
@@ -9,6 +8,9 @@ use validblock::verify_service_client::VerifyServiceClient;
 use validblock::anchor_service_server::AnchorServiceServer;
 use validblock::verify_service_server::VerifyServiceServer;
 use validblock::{AnchorRequest, VerifyRequest, Policy};
+use std::process::{Command, Stdio};
+use std::path::PathBuf;
+use std::net::TcpListener;
 
 mod settings;
 mod validblock;
@@ -17,6 +19,11 @@ use settings::SettingsStore;
 use uuid::Uuid;
 use std::net::SocketAddr;
 use std::sync::Arc;
+
+use tonic::transport::Server;
+
+use validblock_core::AnchorEngine;
+use validblock_storage::AnchorRepo;
 
 #[derive(Default)]
 struct AppState {
@@ -114,8 +121,48 @@ fn map_grpc_error(msg: String) -> String {
     }
 }
 
+fn spawn_proxy()  {
+    // let mut path = std::env::current_exe().ok()?;
+    // path.pop(); // remove `gui` binary name
+    // path.push("proxy"); // add proxy binary
+
+    // if cfg!(windows) {
+    //     path.set_extension("exe");
+    // }
+
+    if TcpListener::bind("127.0.0.1:8080").is_ok() {
+        let proxy_path = "./target/debug/proxy";
+        println!("Spawning proxy binary at: {:?}", proxy_path);
+        match Command::new(proxy_path).spawn() {
+            Ok(_) => println!("✅ Proxy sidecar started"),
+            Err(e) => println!("❌ Failed to start proxy sidecar: {}", e),
+        }
+    } else {
+        println!("Proxy already running or port 8080 is in use.");
+    }
+
+    // println!("Spawning proxy binary at: {:?}", path);
+
+    // Command::new(path)
+    //     .stdout(Stdio::inherit())
+    //     .stderr(Stdio::inherit())
+    //     .spawn()
+    //     .ok()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 🔥 Launch proxy sidecar (gRPC-Web server)
+    #[cfg(not(mobile))]
+    {
+        spawn_proxy();
+        // if spawn_proxy().is_none() {
+        //     eprintln!("❌ Failed to start proxy sidecar");
+        // } else {
+        //     println!("✅ Proxy sidecar started");
+        // }
+    }
+ 
     let bearer_token = uuid::Uuid::new_v4().to_string();
 
     tauri::Builder::default()
